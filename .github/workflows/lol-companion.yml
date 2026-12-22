@@ -1,0 +1,30 @@
+name: LoL Companion
+
+on:
+  pull_request:
+    paths: ["lol_companion/**", ".github/workflows/lol-companion.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: lol_companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Kurulum betiği
+        shell: cmd
+        run: call kur.bat
+      - run: .venv\Scripts\python -m pip install -r requirements-dev.txt
+      - name: Testler (gerçek Windows pencere sistemiyle)
+        env:
+          QT_QPA_PLATFORM: windows
+          PYTHONUTF8: "1"
+        run: .venv\Scripts\python -m pytest -q

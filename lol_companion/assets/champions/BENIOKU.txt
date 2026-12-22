@@ -1,0 +1,1 @@
+Şampiyon görselleri depoya konmaz; Data Dragon'dan indirilip %LOCALAPPDATA%\LoLCompanion\ddragon altında saklanır.
