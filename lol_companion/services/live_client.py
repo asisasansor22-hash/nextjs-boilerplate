@@ -57,6 +57,7 @@ class Snapshot:
     enemies: tuple[Player, ...]
     gold: float
     ability_haste: float
+    attack_damage: float
     ability_levels: dict[str, int]
     events: tuple[dict[str, Any], ...] = field(default=())
     result: str = ""  # "Win" / "Lose" / ""
@@ -148,6 +149,7 @@ def parse_snapshot(payload: Any) -> Snapshot:
         enemies=tuple(p for p in players if p.team != me.team),
         gold=_num(active.get("currentGold")),
         ability_haste=_num(_dict(active.get("championStats")).get("abilityHaste")),
+        attack_damage=_num(_dict(active.get("championStats")).get("attackDamage")),
         ability_levels={k: int(_num(_dict(abilities.get(k)).get("abilityLevel"))) for k in "QWER"},
         events=events,
         result=result,

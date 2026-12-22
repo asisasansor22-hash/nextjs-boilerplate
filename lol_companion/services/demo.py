@@ -56,7 +56,7 @@ class DemoSource:
         return {
             "activePlayer": {
                 "riotId": "Demo Oyuncu#DEMO", "currentGold": 850 + elapsed * 2,
-                "championStats": {"abilityHaste": 20.0},
+                "championStats": {"abilityHaste": 20.0, "attackDamage": 77.0},
                 "abilities": {"Q": {"abilityLevel": 5}, "W": {"abilityLevel": 1},
                               "E": {"abilityLevel": 2}, "R": {"abilityLevel": 1}},
             },

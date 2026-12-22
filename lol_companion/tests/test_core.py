@@ -1,4 +1,5 @@
 import json
+import random
 import ssl
 import subprocess
 import threading
@@ -9,6 +10,7 @@ import pytest
 
 from analysis.cooldown import CooldownTimer, effective_cooldown
 from analysis.cs_analysis import CsTracker, cs_per_minute, farm_feedback
+from analysis.last_hit import LEVELS, LastHitGame
 from analysis.match_analysis import format_time, summarize
 from database.storage import Storage
 from services import counter_service, knowledge
@@ -226,3 +228,35 @@ def test_counter_is_antisymmetric(data):
                 service, b, a).score
     assert archetype(c["Jinx"]) == "marksman_crit"
     assert profile_team([]).size == 0
+
+
+def _play(level, attack):
+    game = LastHitGame(level, 60, random.Random(1))
+    for _ in range(20_000):
+        if game.finished:
+            return game
+        game.advance(0.02)
+        if attack:
+            target = next((i for i, m in enumerate(game.minions) if game.killable(m)), None)
+            if target is not None:
+                game.attack(target)
+    raise AssertionError("oyun bitmedi")
+
+
+def test_last_hit_game(tmp_path):
+    for level in LEVELS:
+        good, idle = _play(level, True), _play(level, False)
+        assert good.hits + good.missed == idle.missed == 30
+        assert good.accuracy > 0.8 and idle.accuracy == 0 and idle.average_reaction is None
+    assert [_play(level, False).show_marks for level in LEVELS] == [True, False, False]
+
+    game = LastHitGame(LEVELS[0], 60, random.Random(1))
+    before = game.minions[0].hp
+    assert not game.attack(0) and game.minions[0].hp == before - 60 and game.early == 1
+    assert not game.attack(1) and game.early == 1  # bekleme süresi dolmadan vurulmaz
+
+    db = Storage(tmp_path / "t.db")
+    assert db.best_training("Kolay") is None
+    db.add_training("Kolay", 0.5, None)
+    db.add_training("Kolay", 0.8, 0.4)
+    assert db.best_training("Kolay") == 0.8

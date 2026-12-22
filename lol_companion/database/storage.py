@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS samples (
     level INTEGER NOT NULL,
     PRIMARY KEY (match_id, game_time)
 );
+CREATE TABLE IF NOT EXISTS training (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    played_at REAL NOT NULL,
+    level TEXT NOT NULL,
+    accuracy REAL NOT NULL,
+    reaction REAL
+);
 """
 
 # Aynı maça yeniden bağlanıldığını anlamak için başlangıç zamanı toleransı (sn).
@@ -108,6 +115,17 @@ class Storage:
             "SELECT game_time, cs FROM samples WHERE match_id=? ORDER BY game_time", (match_id,)
         )
         return [(r["game_time"], r["cs"]) for r in rows]
+
+    def add_training(self, level: str, accuracy: float, reaction: float | None) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT INTO training (played_at, level, accuracy, reaction) VALUES (?,?,?,?)",
+                (time.time(), level, accuracy, reaction),
+            )
+
+    def best_training(self, level: str) -> float | None:
+        return self._db.execute(
+            "SELECT MAX(accuracy) FROM training WHERE level=?", (level,)).fetchone()[0]
 
     def recent_matches(self, limit: int = 10) -> list[dict[str, Any]]:
         rows = self._db.execute(

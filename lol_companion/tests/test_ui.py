@@ -132,3 +132,22 @@ def test_windows_hotkey_reaches_overlay(app, make):
     thread = ctypes.windll.kernel32.GetCurrentThreadId()
     assert ctypes.windll.user32.PostThreadMessageW(thread, _WM_HOTKEY, _BASE_ID + 2, 0)  # Q
     spin(app, lambda: w.skills.buttons["Q"].timer.running)
+
+
+def test_trainer_runs_and_saves(app, make):
+    w = make(demo=True)
+    spin(app, lambda: w._snap)
+    assert "77" in w.farm.damage_text.text()
+    w.farm.trainer_requested.emit()
+    trainer = w.trainer
+    assert trainer.isVisible() and trainer.damage.value() == 77
+    trainer.start()
+    trainer.arena.game.minions[0].hp = 10
+    assert not trainer.grab().isNull()
+    trainer.arena.clicked.emit(0)
+    assert trainer.arena.game.hits == 1
+    while not trainer.arena.game.finished:
+        trainer.arena.game.advance(0.05)
+    trainer._tick()
+    assert "Bitti" in trainer.score.text() and trainer.start_button.isEnabled()
+    assert w._storage.best_training("Kolay") == pytest.approx(1 / 30)

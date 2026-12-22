@@ -26,6 +26,7 @@ from ui.hotkeys import GlobalHotkeys
 from ui.tabs import (
     BuildTab, CounterTab, FarmTab, MatchTab, SettingsTab, SkillsTab, fill_champions, select_data,
 )
+from ui.trainer import TrainerWindow
 from ui.widgets import Badge, text
 
 log = logging.getLogger(__name__)
@@ -88,6 +89,7 @@ class OverlayWindow(QWidget):
         self._counter_key: object = None
         self._locked = self._compact = self._closing = False
         self._full_height = DEFAULT_SIZE[1]
+        self.trainer: TrainerWindow | None = None
 
         self.setWindowTitle(config.APP_NAME)
         self.setWindowIcon(app_icon())
@@ -172,6 +174,7 @@ class OverlayWindow(QWidget):
         self.build.changed.connect(self._manual_change)
         self.counter.changed.connect(self._refresh_advice)
         self.farm.target_changed.connect(lambda v: self._storage.set_setting("cs_target", v))
+        self.farm.trainer_requested.connect(self.open_trainer)
         self.settings.opacity_changed.connect(self._set_opacity)
         self.settings.refresh_requested.connect(self.load_game_data)
         self.setWindowOpacity(int(self._setting("opacity")) / 100)
@@ -270,6 +273,14 @@ class OverlayWindow(QWidget):
         self.layout().activate()
         self.resize(self.width(), COMPACT_HEIGHT if self._compact else self._full_height)
 
+    def open_trainer(self) -> None:
+        if self.trainer is None:
+            damage = self._snap.attack_damage if self._snap else 0
+            self.trainer = TrainerWindow(self._storage, damage or 60)
+        self.trainer.show()
+        self.trainer.raise_()
+        self.trainer.activateWindow()
+
     def _on_hotkey(self, action: str) -> None:
         if action == "toggle":
             self.toggle_visible()
@@ -351,7 +362,8 @@ class OverlayWindow(QWidget):
         self._tracker.add(snap.game_time, snap.me.cs)
         self._store(snap)
         self.match.update_live(snap, summary, self._data)
-        self.farm.update_live(snap.me.cs, snap.game_time, self._tracker)
+        self.farm.update_live(snap.me.cs, snap.game_time, self._tracker,
+                              snap.attack_damage)
         self.skills.update_live(snap)
         self._refresh_advice()
 
@@ -465,6 +477,8 @@ class OverlayWindow(QWidget):
             self._closing = True
             self._geometry_timer.stop()
             self._save_geometry()
+            if self.trainer is not None:
+                self.trainer.close()
             self.worker.stop()
             self._runner.shutdown()
             self.hotkeys.close()

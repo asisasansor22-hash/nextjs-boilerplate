@@ -484,6 +484,7 @@ class SkillsTab(Tab):
 
 class FarmTab(Tab):
     target_changed = Signal(float)
+    trainer_requested = Signal()
 
     def __init__(self, target: float):
         super().__init__()
@@ -515,6 +516,18 @@ class FarmTab(Tab):
         card.body.addLayout(line)
         self.page.addWidget(card)
 
+        card = Card("Son vuruş", "live")
+        self.damage_text = text("Saldırı gücün maç başlayınca burada görünür.")
+        card.body.addWidget(self.damage_text)
+        card.body.addWidget(text(
+            "Kule altında (erken oyun, genel kural):\n"
+            "• Yakın dövüş minyonu: 2 kule atışı, sonra 1 düz vuruş\n"
+            "• Büyücü minyonu: 1 düz vuruş, 1 kule atışı, 1 düz vuruş", "muted"))
+        trainer = QPushButton("Son vuruş antrenörünü aç")
+        trainer.clicked.connect(lambda _checked=False: self.trainer_requested.emit())
+        card.body.addWidget(trainer)
+        self.page.addWidget(card)
+
         self.history = Card("Son maçlar")
         self.history_rows = QVBoxLayout()
         self.history.body.addLayout(self.history_rows)
@@ -526,7 +539,10 @@ class FarmTab(Tab):
         self.target_changed.emit(value)
         self._render()
 
-    def update_live(self, cs: int, game_time: float, tracker: CsTracker) -> None:
+    def update_live(self, cs: int, game_time: float, tracker: CsTracker, damage: float) -> None:
+        self.damage_text.setText(
+            f"Saldırı gücün: {damage:.0f}. Düz vuruşun bir minyona yaklaşık bu kadar hasar verir "
+            "(eşya, rün ve minyon zırhı hariç).")
         self._last, self._tracker = (cs, game_time), tracker
         self._render()
 

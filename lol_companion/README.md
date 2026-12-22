@@ -37,6 +37,7 @@ Arayüzde her kartın üstünde kaynağı yazar: **CANLI**, **DATA DRAGON**, **T
 |---|---|---|
 | Maç | KDA, CS, CS/dk, altın, seviye, süre, takımlar, hedefler, koridor rakibiyle fark | Canlı |
 | CS | CS otomatik okunur; dakika grafiği, hedefe göre fark, son maçlar (SQLite) | Canlı |
+| CS › Son vuruş | Canlı saldırı gücü, kule altı kuralı ve oyundan bağımsız **son vuruş antrenörü** (mini oyun, simülasyon) | Canlı + simülasyon |
 | Skill | Kendi Q/W/E/R'ın: seviye ve harcanmamış puan canlı; sayaç elle başlar, süresi yetenek seviyesi ve hızından hesaplanır | Canlı + Data Dragon + elle |
 | Build | Eşya, ayakkabı, rün; rakip takıma göre saldırı/savunma seçenekleri | Tahmin (kurallar) |
 | Counter | Eşleşme değerlendirmesi, güçlü/zayıf yönler, oyun tarzı; rakibin iki sihirdar büyüsü ve Q/W/E/R temel süreleri | Tahmin + Data Dragon |
@@ -49,6 +50,7 @@ kurallardan gelir. Büyük yamalardan sonra o dosya gözden geçirilmelidir.
 
 - **Rakip yetenek, ulti veya sihirdar büyüsü geri sayımı.** Riot rakip bekleme sürelerini takip eden
   araçları yasaklar. Bunun yerine yalnızca sabit temel süreler gösterilir.
+- **Oyundaki minyonu işaretleme.** API minyon canını vermez; işaret yalnızca antrenör mini oyununda vardır.
 - **Otomatik minyon kesme, tuş veya fare işlemi.** Uygulama oyuna hiçbir girdi göndermez, belleğine ve
   dosyalarına dokunmaz.
 
