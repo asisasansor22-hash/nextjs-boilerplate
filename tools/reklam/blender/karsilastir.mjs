@@ -1,0 +1,1 @@
+import * as F from '/home/user/nextjs-boilerplate/public/reklam/fizik.js';const r=[];for(let t=0;t<=13.2;t+=.37){const m=F.motion(t),f=F.forces(m);r.push([m.y,m.v,f.car,f.cw,F.drop(t/15).s,F.cwDrop(t/15)])}console.log(JSON.stringify([F.TRIP,F.wrap,F.tractionLimit,F.TEST.dist,r]))
