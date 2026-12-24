@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Asis Asansör reklam filmi</title>
+<meta name="claude:search" content="Asis Asansör için 33 saniyelik 3B reklam filmi. Sayfa filmi izleyenin ekran kartında canlı çizer; oynat, duraklat, ileri sar ve tam ekran yapılabilir. Koyu zeminde sinematik asansör sahneleri, sonunda beyaz zeminde logo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Sora;font-weight:300;src:url(fonts/sora-latin-ext-300-normal.woff2);unicode-range:U+0100-02BA}
+@font-face{font-family:Sora;font-weight:300;src:url(fonts/sora-latin-300-normal.woff2);unicode-range:U+0000-00FF,U+0131}
+@font-face{font-family:Sora;font-weight:600;src:url(fonts/sora-latin-ext-600-normal.woff2);unicode-range:U+0100-02BA}
+@font-face{font-family:Sora;font-weight:600;src:url(fonts/sora-latin-600-normal.woff2);unicode-range:U+0000-00FF,U+0131}
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;height:100dvh;background:#04080f;color:#eaf2fb;font:300 16px/1.5 Sora,sans-serif;display:grid;place-items:center;overflow:hidden}
+#f{position:relative;width:100%;height:100%}canvas{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
+#s{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;text-align:center;padding:20px;background:#04080fcc}
+h1{margin:0;font-weight:600;font-size:clamp(28px,5vw,46px);line-height:1.1}p{margin:0;max-width:34em}
+button{font:600 16px Sora,sans-serif;min-height:44px;padding:0 20px;border:0;border-radius:6px;background:#4f86c0;color:#fff;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #cdb4a8;outline-offset:2px}button:disabled{opacity:.6}
+#b{position:absolute;inset:auto 0 0;display:flex;gap:12px;align-items:center;padding:12px 16px;background:linear-gradient(#0000,#000a);transition:opacity .3s}#b button{background:#0b1a2ccc}
+input{flex:1;min-width:0;height:44px;accent-color:#6db4ff}#f.on.idle #b{opacity:0}[hidden]{display:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js"}}</script></head>
+<body><div id="f"><canvas id="c"></canvas><canvas id="t"></canvas>
+<div id="b" hidden><button id="p">Duraklat</button><input id="r" type="range" min="0" max="33" step="0.01" value="0" aria-label="Zaman"><button id="x">Tam ekran</button></div>
+<div id="s"><h1>Asis Asansör</h1><p id="m">Film ekran kartınızda canlı çizilir. Sesi açın.</p><button id="g" disabled>Hazırlanıyor…</button></div></div>
+<audio id="a" preload="auto"></audio>
+<script type="module">
+const $ = (i) => document.getElementById(i), box = $('f'), audio = $('a');
+try {
+  const { createFilm, drawTitles, DURATION } = await import('./film.js');
+  await Promise.all([300, 600].map(w => document.fonts.load(`${w} 40px Sora`, 'aşğıİ')));
+  audio.src = URL.createObjectURL(await (await fetch('muzik.mp3')).blob()); // bellekten çalınınca her yere sarılabilir
+  let film, w, h, quality = 1, slow = 0, playing = false, prev = 0, timer;
+  const fit = () => { const tall = innerHeight > innerWidth, W = innerWidth * devicePixelRatio, H = innerHeight * devicePixelRatio, a = tall ? 9 / 16 : 16 / 9; w = Math.min(W, H * a, tall ? 2160 : 3840) * quality & ~1; h = Math.round(w / a) & ~1;
+    film?.dispose(); const old = $('c'), c = old.cloneNode(); old.replaceWith(c); film = createFilm(c, w, h, { msaa: 4 }); $('t').width = w; $('t').height = h; for (const e of [c, $('t')]) { e.style.width = `min(100vw,100dvh*${a})`; e.style.height = 'auto'; } };
+  const draw = (t) => { film.render(t); drawTitles($('t').getContext('2d'), w, h, t); $('r').value = t; };
+  const loop = (now) => { if (!playing) return; const dt = now - prev; prev = now; slow = dt > 45 ? slow + 1 : Math.max(0, slow - 1);
+    if (slow > 40 && quality > .4) { quality *= .75; slow = 0; fit(); film.warm(); } // zayıf cihazda çözünürlüğü düşür
+    draw(Math.min(audio.currentTime, DURATION - .02)); if (audio.ended) { playing = false; $('p').textContent = 'Yeniden oynat'; box.classList.remove('on'); } else requestAnimationFrame(loop); };
+  const play = async () => { await audio.play(); playing = true; prev = performance.now(); slow = 0; $('p').textContent = 'Duraklat'; box.classList.add('on', 'idle'); requestAnimationFrame(loop); };
+  const pause = () => { audio.pause(); playing = false; $('p').textContent = 'Oynat'; box.classList.remove('on'); };
+  fit(); film.warm(); draw(2.6);
+  $('g').disabled = false; $('g').textContent = 'Filmi oynat';
+  $('g').onclick = () => play().then(() => { $('s').hidden = true; $('b').hidden = false; }).catch(() => { $('m').textContent = 'Tarayıcı sesi başlatamadı. Tekrar deneyin.'; });
+  $('p').onclick = () => playing ? pause() : play();
+  $('r').oninput = () => { const t = +$('r').value; audio.currentTime = t; if (!playing) draw(Math.min(t, DURATION - .02)); };
+  $('x').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen())?.catch?.(() => {});
+  box.onpointermove = () => { box.classList.remove('idle'); clearTimeout(timer); timer = setTimeout(() => box.classList.add('idle'), 2200); };
+  addEventListener('resize', () => { clearTimeout(fit.t); fit.t = setTimeout(() => { fit(); draw(+$('r').value || 2.6); }, 250); });
+} catch (e) { console.error(e); $('m').textContent = 'Bu cihaz 3B filmi açamadı. MP4 sürümünü izleyebilirsiniz.'; $('g').hidden = true; }
+</script></body></html>
