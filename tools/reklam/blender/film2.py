@@ -280,7 +280,7 @@ def frame(t):
     if sh in('kat0','kat5'):
         b=0 if sh=='kat0' else 16;a=(lp(1.75,1.0,e),lp(-5.0,-4.1,e),1.45+b) if sh=='kat0' else (lp(-1.5,-.7,e),lp(-4.5,-3.8,e),1.45+b);look(a,(.0 if tall else (.35 if sh=='kat0' else -.35),-1,1.22+b),27*m,(0,-1.1,1.2+b),5.6)
     elif sh=='makine':look(M0+V3((lp(-.95,-1.4,e),lp(-1.35,-1.55,e),lp(1.35,1.62,e))),M0+V3((.14,-.02,lp(1.12,1.0,e))),lp(44,36,e)*m,mc+V3((-.05,-.1,.05)),4)
-    elif sh=='kesit':look((lp(33,16.5,e),lp(-12,-6.5,e),lp(11,11.2,e)),(0,(0 if tall else lp(-3,-1.2,e)),lp(9.45,9.3,e)),29 if not tall else 27)
+    elif sh=='kesit':look((lp(33,16.5,e),lp(-12,-6.5,e),lp(11,11.2,e)),(0,0,lp(9.45,9.3,e)),27) if tall else look((lp(19,11.5,e),lp(-7.5,-4.6,e),lp(10.4,10,e)),(0,lp(-2.2,-1.3,e),lp(9.3,9.0,e)),27)
     elif sh=='ustten':look((lp(3.1,2.7,e),lp(-1.3,-.8,e),z+lp(4.5,4.0,e)),(0,.40,z+2.45),27*m)
     elif sh=='kasnak':look((lp(-2.7,-2.4,e),lp(-.3,.1,e),lp(21.6,21.4,e)),(0,.5 if tall else .35,20.93),34*m,(-.05,.4,21),5.6)
     elif sh=='aski':look((lp(.62,.42,e),lp(-.86,-.80,e),16+lp(3.32,3.2,e)),(0,0,16+2.87),40*m,(0,0,18.9),4)
@@ -308,7 +308,7 @@ def setup(w,h,spp,gpu=False):
         for d in p.devices:d.use=d.type=='OPTIX'
         c.device='GPU';c.denoiser='OPTIX'
 if __name__=='__main__':
-    out,w,h,spp,mode=sys.argv[1],*map(int,sys.argv[2:5]),sys.argv[5];os.makedirs(out,exist_ok=True);setup(w,h,spp,'gpu' in sys.argv)
+    out,w,h,spp,mode=os.path.abspath(sys.argv[1]),*map(int,sys.argv[2:5]),sys.argv[5];os.makedirs(out,exist_ok=True);setup(w,h,spp,'gpu' in sys.argv)
     if mode=='at':ts=[(('t%05.2f'%float(x)),float(x)) for x in sys.argv[6].split(',')]
     else:fps=int(mode);ts=[('%04d'%i,i/fps) for i in range(int(Z.END*fps))]
     import time
