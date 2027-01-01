@@ -1,0 +1,123 @@
+// Instagram yayıncısı (Cloudflare Worker). Dış hizmet yok: resmî Instagram API'si + KV.
+// KV: "plan" = [{id, at (ISO, UTC), tur: IMAGE|CAROUSEL|REELS, dosya: [..], yazi, kapak?}], "m/<dosya>" = görsel/video,
+//     "d/<id>" = gönderi durumu, "jeton" = yenilenmiş erişim anahtarı, "saglik" = son çalışma bilgisi.
+// Gizli değişken: IG_TOKEN (hesap sahibi Cloudflare panelinden kendisi girer).
+const API = "https://graph.instagram.com/v24.0/";
+const HESAP = "asisasansortakip";
+const DK = 60000, HAZIRLIK = 30 * DK, GECIKME = 6 * 60 * DK, EN_COK = 4;
+const TIP = { jpg: "image/jpeg", mp4: "video/mp4" };
+
+async function ig(yol, veri, jeton, yontem) {
+  const p = new URLSearchParams(veri || {});
+  const ayar = { method: yontem || "GET", headers: { Authorization: "Bearer " + jeton }, signal: AbortSignal.timeout(25000) };
+  let adres = API + yol;
+  if (ayar.method === "POST") ayar.body = p; else if ([...p].length) adres += "?" + p;
+  const r = await fetch(adres, ayar), j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || "HTTP " + r.status);
+  return j;
+}
+
+// Panelden yeni anahtar girilirse (kaynak değişirse) KV'deki eski kopya kullanılmaz.
+async function ozet(s) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(h)].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function jetonAl(env, simdi) {
+  if (!env.IG_TOKEN) return null;
+  const kaynak = await ozet(env.IG_TOKEN), k = await env.KV.get("jeton", "json");
+  if (!k || k.kaynak !== kaynak) {
+    await env.KV.put("jeton", JSON.stringify({ kaynak, t: env.IG_TOKEN, yenilendi: simdi }));
+    return env.IG_TOKEN;
+  }
+  if (simdi - k.yenilendi > 7 * 24 * 60 * DK && simdi - (k.denendi || 0) > 12 * 60 * DK) {
+    try {
+      const r = await fetch("https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=" + encodeURIComponent(k.t), { signal: AbortSignal.timeout(20000) });
+      const j = await r.json();
+      if (j.access_token) { await env.KV.put("jeton", JSON.stringify({ kaynak, t: j.access_token, yenilendi: simdi })); return j.access_token; }
+    } catch (e) { /* eski anahtar geçerli; 12 saat sonra yeniden denenir */ }
+    await env.KV.put("jeton", JSON.stringify({ ...k, denendi: simdi }));
+  }
+  return k.t;
+}
+
+async function kapHazirla(g, kok, hesapId, jeton) {
+  const url = (f) => kok + "/m/" + encodeURIComponent(f);
+  if (g.tur === "CAROUSEL") {
+    const c = [];
+    for (const f of g.dosya) c.push((await ig(hesapId + "/media", { image_url: url(f), is_carousel_item: "true" }, jeton, "POST")).id);
+    return { cocuk: c };
+  }
+  const v = g.tur === "REELS"
+    ? { media_type: "REELS", video_url: url(g.dosya[0]), caption: g.yazi, share_to_feed: "true", thumb_offset: String(g.kapak || 1000) }
+    : { image_url: url(g.dosya[0]), caption: g.yazi };
+  return { kap: (await ig(hesapId + "/media", v, jeton, "POST")).id };
+}
+
+// Tek gönderiyi bir adım ilerletir. Durum her adımdan ÖNCE yazılır; yayın çağrısı yarıda kalırsa kabın
+// Instagram'daki durumuna bakılır (bir kap yalnız bir kez yayınlanabilir) — çift gönderi olmaz.
+async function adim(g, d, env, kok, hesapId, jeton, simdi) {
+  const yaz = (x) => { Object.assign(d, x); return env.KV.put("d/" + g.id, JSON.stringify(d)); };
+  if (!d.kap && !d.cocuk) return yaz({ ...(await kapHazirla(g, kok, hesapId, jeton)), asama: "hazirlaniyor", kapZamani: simdi });
+  if (!d.kap) {
+    for (const c of d.cocuk) {
+      const s = (await ig(c, { fields: "status_code" }, jeton)).status_code;
+      if (s === "ERROR" || s === "EXPIRED") { await yaz({ cocuk: null }); throw new Error("Görsel işlenemedi: " + s); }
+      if (s !== "FINISHED") return;
+    }
+    return yaz({ kap: (await ig(hesapId + "/media", { media_type: "CAROUSEL", children: d.cocuk.join(","), caption: g.yazi }, jeton, "POST")).id });
+  }
+  const s = (await ig(d.kap, { fields: "status_code" }, jeton)).status_code;
+  if (s === "PUBLISHED") return yaz({ asama: "yayinda", yayin: d.yayin || simdi });
+  if (s === "ERROR" || s === "EXPIRED") { await yaz({ kap: null, cocuk: null }); throw new Error("Dosya işlenemedi: " + s); }
+  if (s !== "FINISHED" || simdi < Date.parse(g.at)) return;
+  await yaz({ asama: "yayinlaniyor", yayin: simdi });
+  const r = await ig(hesapId + "/media_publish", { creation_id: d.kap }, jeton, "POST");
+  await yaz({ asama: "yayinda", mediaId: r.id, hata: null });
+}
+
+export async function calis(env, kok, simdi) {
+  const saglik = { son: new Date(simdi).toISOString() };
+  try {
+    const jeton = await jetonAl(env, simdi);
+    if (!jeton) { saglik.durum = "anahtar yok"; return saglik; }
+    const plan = (await env.KV.get("plan", "json")) || [];
+    const sirada = plan.filter((g) => { const t = Date.parse(g.at); return t - simdi <= HAZIRLIK && simdi - t <= GECIKME; });
+    const ben = await ig("me", { fields: "user_id,username" }, jeton);
+    if (ben.username !== HESAP) throw new Error("Anahtar başka hesaba ait: " + ben.username);
+    saglik.durum = "calisiyor";
+    for (const g of sirada) {
+      const d = (await env.KV.get("d/" + g.id, "json")) || { deneme: 0 };
+      if (d.asama === "yayinda" || d.asama === "birakildi") continue;
+      try { await adim(g, d, env, kok, ben.user_id, jeton, simdi); }
+      catch (e) {
+        d.hata = String(e.message || e).slice(0, 300); d.deneme = (d.deneme || 0) + 1;
+        // "yayinlaniyor" iken bırakılmaz: sonraki turda kabın gerçek durumu okunur
+        if (d.deneme >= EN_COK && d.asama !== "yayinlaniyor") d.asama = "birakildi";
+        await env.KV.put("d/" + g.id, JSON.stringify(d)); saglik.hata = g.id + ": " + d.hata;
+      }
+    }
+  } catch (e) { saglik.durum = "hata"; saglik.hata = String(e.message || e).slice(0, 300); }
+  finally { await env.KV.put("saglik", JSON.stringify(saglik)); }
+  return saglik;
+}
+
+export default {
+  async scheduled(o, env) { await calis(env, env.KOK, o.scheduledTime || Date.now()); },
+  async fetch(istek, env) {
+    const u = new URL(istek.url);
+    if (istek.method !== "GET" && istek.method !== "HEAD") return new Response("", { status: 405 });
+    if (u.pathname.startsWith("/m/")) {
+      const ad = decodeURIComponent(u.pathname.slice(3)), tip = TIP[ad.split(".").pop()];
+      if (!tip || !/^[\w.-]+$/.test(ad)) return new Response("", { status: 404 });
+      const v = await env.KV.get("m/" + ad, "arrayBuffer");
+      if (!v) return new Response("", { status: 404 });
+      return new Response(istek.method === "HEAD" ? null : v, { headers: { "Content-Type": tip, "Content-Length": String(v.byteLength), "Cache-Control": "public, max-age=3600" } });
+    }
+    if (u.pathname === "/durum") {
+      const s = (await env.KV.get("saglik", "json")) || {}, plan = (await env.KV.get("plan", "json")) || [];
+      const bekleyen = plan.filter((g) => Date.parse(g.at) > Date.now());
+      return Response.json({ durum: s.durum || "henuz calismadi", son: s.son, bekleyen: bekleyen.length, siradaki: bekleyen[0] && bekleyen[0].at });
+    }
+    return new Response("", { status: 404 });
+  },
+};
