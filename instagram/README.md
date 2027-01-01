@@ -7,4 +7,4 @@ Cloudflare Worker. Her 5 dakikada bir plana bakar, saati gelen gönderiyi resmî
 - Erişim anahtarı `IG_TOKEN` adlı gizli değişkendir. Hesap sahibi Cloudflare panelinden kendisi girer; depoya yazılmaz. Meta'nın "Instagram API with Unified Login" yöntemiyle alınır; süresiz seçilmelidir. `/durum` bitiş tarihini gösterir.
 - Saatinden 6 saatten fazla geciken gönderi atlanır. Yanıt kaybolursa aynı gönderi ikinci kez yayınlanmaz.
 - `/durum` adresi son çalışma zamanını ve bekleyen gönderi sayısını gösterir.
-- Reels'e `sarki` alanıyla Instagram şarkısı eklenebilir. Şarkı kabul edilmezse gönderi kendi müziğimizle çıkar. Canlı hesapta henüz denenmedi.
+- Reels'e `sarki` alanıyla Instagram şarkısı eklenebilir. Şarkı kabul edilmezse gönderi kendi müziğimizle çıkar. 2 Ocak 2027'de canlı hesapta ilk şarkılı Reels yayınlandı.
