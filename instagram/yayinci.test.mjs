@@ -9,7 +9,7 @@ function kur(o = {}) {
     assert.equal(u.host, "graph.facebook.com");
     if (y === "debug_token") { c.bitis++; return o.bitissiz ? cev({ error: { message: "yok" } }, 400) : cev({ data: { expires_at: 0 } }); }
     if (y === "me/assigned_instagram_accounts") return cev({ data: [{ id: "9", username: "diger" }, { id: "1", username: o.hesap || "asisasansortakip" }] });
-    if (y === "1/media") { const q = Object.fromEntries(new URLSearchParams(p.body)); if (o.bozuk) return cev({ error: { message: "bozuk" } }, 400); const id = "k" + ++c.kap; st[id] = { n: q.media_type === "REELS" ? 2 : 0, q }; return cev({ id }); }
+    if (y === "1/media") { const q = Object.fromEntries(new URLSearchParams(p.body)); if (o.bozuk || (o.sarkiYok && q.audio_configuration)) return cev({ error: { message: "bozuk" } }, 400); const id = "k" + ++c.kap; st[id] = { n: q.media_type === "REELS" ? 2 : 0, q }; return cev({ id }); }
     if (y === "1/media_publish") { const id = new URLSearchParams(p.body).get("creation_id"); if (st[id].p) return cev({ error: { message: "zaten" } }, 400); st[id].p = 1; c.yayin.push(st[id].q); if (o.kopuk && !c.koptu) { c.koptu = 1; throw new Error("ağ koptu"); } return cev({ id: "m" }); }
     const s = st[y]; return cev({ status_code: s.p ? "PUBLISHED" : s.n-- > 0 ? "IN_PROGRESS" : "FINISHED" });
   };
@@ -26,3 +26,7 @@ test("bozuk dosya 4 denemede bırakılır, öbürleri etkilenmez", async () => {
 test("başka hesabın anahtarıyla yayın yapılmaz", async () => { const k = kur({ hesap: "baska" }); k.plan([G()]); const s = await k.tur(-10, 20); assert.equal(s.durum, "hata"); assert.equal(k.c.kap, 0); });
 test("anahtar yokken sessizce bekler; 6 saatten eski gönderi atlanır", async () => { const k = kur({ jetonsuz: 1 }); k.plan([G()]); assert.equal((await k.tur(0, 10)).durum, "anahtar yok"); k.env.IG_TOKEN = "x"; await k.tur(365, 400); assert.equal(k.c.yayin.length, 0); });
 test("anahtarın bitişi günde bir okunur; okunamazsa yayın sürer", async () => { const k = kur(); k.plan([]); const s = await k.tur(0, 60); assert.equal(k.c.bitis, 1); assert.equal(s.bitis, "suresiz"); const z = kur({ bitissiz: 1 }); z.plan([G()]); await z.tur(-30, 30); assert.equal(z.c.yayin.length, 1); });
+const S = { id: "77", ses: 80, video: 40, dosya: "s.mp4" };
+test("şarkılı Reels müziksiz video ve şarkıyla çıkar", async () => { const k = kur(); k.plan([G({ tur: "REELS", dosya: ["v.mp4"], sarki: S })]); await k.tur(-30, 60); assert.equal(k.c.yayin.length, 1); assert.equal(k.c.yayin[0].video_url, "https://k/m/s.mp4"); assert.deepEqual(JSON.parse(k.c.yayin[0].audio_configuration), { audio_id: "77", audio_volume: 80, video_volume: 40 }); });
+test("şarkı kabul edilmezse kendi müziğimizle bir kez çıkar", async () => { const k = kur({ sarkiYok: 1 }); k.plan([G({ tur: "REELS", dosya: ["v.mp4"], sarki: S })]); await k.tur(-30, 60); assert.equal(k.c.yayin.length, 1); assert.equal(k.c.yayin[0].video_url, "https://k/m/v.mp4"); assert.equal(k.c.yayin[0].audio_configuration, undefined); });
+test("deneme kabı yayınlanmaz ve bir kez hazırlanır", async () => { const k = kur(); k.plan([]); k.kv.set("ara", JSON.stringify({ no: 1, sorgular: [], dene: { tur: "REELS", dosya: ["v.mp4"], yazi: "y", sarki: S } })); await k.tur(0, 60); assert.equal(k.c.kap, 1); assert.equal(k.c.yayin.length, 0); assert.equal(JSON.parse(k.kv.get("ara-sonuc")).kapDurum, "FINISHED"); });

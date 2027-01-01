@@ -1,5 +1,7 @@
 // Instagram yayıncısı (Cloudflare Worker). Dış hizmet yok: resmî Instagram API'si + KV.
-// KV: "plan" = [{id, at (ISO, UTC), tur: IMAGE|CAROUSEL|REELS, dosya: [..], yazi, kapak?}], "m/<dosya>" = görsel/video,
+// KV: "plan" = [{id, at (ISO, UTC), tur: IMAGE|CAROUSEL|REELS, dosya: [..], yazi, kapak?, sarki?}]
+//     sarki = {id, ses, video, dosya}: Instagram şarkısı, ses düzeyleri (1-100) ve müziksiz video. Kabul edilmezse dosya[0] (kendi müziğimiz) çıkar.
+//     "ara" = {no, sorgular, dene?} isteği bir kez çalışır, sonucu "ara-sonuc"a yazılır (yayın yapmaz),, "m/<dosya>" = görsel/video,
 //     "d/<id>" = gönderi durumu, "bitis" = erişim anahtarının bitiş tarihi, "saglik" = son çalışma bilgisi.
 // Gizli değişken: IG_TOKEN (hesap sahibi Cloudflare panelinden kendisi girer).
 const API = "https://graph.facebook.com/v27.0/";
@@ -28,16 +30,19 @@ async function bitisOku(env, jeton, simdi) {
   return deger;
 }
 
-async function kapHazirla(g, kok, hesapId, jeton) {
+async function kapHazirla(g, kok, hesapId, jeton, sarkisiz) {
   const url = (f) => kok + "/m/" + encodeURIComponent(f);
   if (g.tur === "CAROUSEL") {
     const c = [];
     for (const f of g.dosya) c.push((await ig(hesapId + "/media", { image_url: url(f), is_carousel_item: "true" }, jeton, "POST")).id);
     return { cocuk: c };
   }
-  const v = g.tur === "REELS"
-    ? { media_type: "REELS", video_url: url(g.dosya[0]), caption: g.yazi, share_to_feed: "true", thumb_offset: String(g.kapak || 1000) }
-    : { image_url: url(g.dosya[0]), caption: g.yazi };
+  let v = { image_url: url(g.dosya[0]), caption: g.yazi };
+  if (g.tur === "REELS") {
+    const sarki = sarkisiz ? null : g.sarki;
+    v = { media_type: "REELS", video_url: url(sarki ? sarki.dosya : g.dosya[0]), caption: g.yazi, share_to_feed: "true", thumb_offset: String(g.kapak || 1000) };
+    if (sarki) v.audio_configuration = JSON.stringify({ audio_id: sarki.id, audio_volume: sarki.ses, video_volume: sarki.video });
+  }
   return { kap: (await ig(hesapId + "/media", v, jeton, "POST")).id };
 }
 
@@ -45,7 +50,7 @@ async function kapHazirla(g, kok, hesapId, jeton) {
 // Instagram'daki durumuna bakılır (bir kap yalnız bir kez yayınlanabilir) — çift gönderi olmaz.
 async function adim(g, d, env, kok, hesapId, jeton, simdi) {
   const yaz = (x) => { Object.assign(d, x); return env.KV.put("d/" + g.id, JSON.stringify(d)); };
-  if (!d.kap && !d.cocuk) return yaz({ ...(await kapHazirla(g, kok, hesapId, jeton)), asama: "hazirlaniyor", kapZamani: simdi });
+  if (!d.kap && !d.cocuk) return yaz({ ...(await kapHazirla(g, kok, hesapId, jeton, d.sarkisiz)), asama: "hazirlaniyor", kapZamani: simdi });
   if (!d.kap) {
     for (const c of d.cocuk) {
       const s = (await ig(c, { fields: "status_code" }, jeton)).status_code;
@@ -63,6 +68,24 @@ async function adim(g, d, env, kok, hesapId, jeton, simdi) {
   await yaz({ asama: "yayinda", mediaId: r.id, hata: null });
 }
 
+// Şarkı araması ve (istenirse) yayınlanmayan deneme kabı.
+async function ara(env, kok, hesapId, jeton) {
+  const i = await env.KV.get("ara", "json"); if (!i) return;
+  const s = (await env.KV.get("ara-sonuc", "json")) || {};
+  if (s.no !== i.no) {
+    const c = { no: i.no, bulunan: {} };
+    for (const q of i.sorgular || []) {
+      try { c.bulunan[q] = ((await ig("ig_audio", { audio_type: "music", user_id: hesapId, ...(q ? { search_query: q } : {}) }, jeton)).audio || []).slice(0, 25).map((x) => ({ id: x.audio_id, ad: x.title, kim: x.display_artist, sure: x.duration_in_ms, reklam: x.is_ads_eligible, dinle: x.download_url })); }
+      catch (e) { c.bulunan[q] = String(e.message || e).slice(0, 300); }
+    }
+    if (i.dene) { try { c.kap = (await kapHazirla(i.dene, kok, hesapId, jeton)).kap; } catch (e) { c.kapHata = String(e.message || e).slice(0, 300); } }
+    await env.KV.put("ara-sonuc", JSON.stringify(c));
+  } else if (s.kap && s.kapDurum !== "FINISHED" && s.kapDurum !== "ERROR") {
+    const r = await ig(s.kap, { fields: "status_code,status" }, jeton);
+    await env.KV.put("ara-sonuc", JSON.stringify({ ...s, kapDurum: r.status_code, kapAciklama: r.status }));
+  }
+}
+
 export async function calis(env, kok, simdi) {
   const saglik = { son: new Date(simdi).toISOString() };
   try {
@@ -75,12 +98,14 @@ export async function calis(env, kok, simdi) {
     if (!ben) throw new Error("Anahtar " + HESAP + " hesabına ait değil");
     saglik.bitis = await bitisOku(env, jeton, simdi);
     saglik.durum = "calisiyor";
+    try { await ara(env, kok, ben.id, jeton); } catch (e) { /* arama yayını durdurmaz */ }
     for (const g of sirada) {
       const d = (await env.KV.get("d/" + g.id, "json")) || { deneme: 0 };
       if (d.asama === "yayinda" || d.asama === "birakildi") continue;
       try { await adim(g, d, env, kok, ben.id, jeton, simdi); }
       catch (e) {
         d.hata = String(e.message || e).slice(0, 300); d.deneme = (d.deneme || 0) + 1;
+        if (g.sarki && !d.kap) d.sarkisiz = true; // şarkı kabul edilmediyse kendi müziğimizle sürer
         // "yayinlaniyor" iken bırakılmaz: sonraki turda kabın gerçek durumu okunur
         if (d.deneme >= EN_COK && d.asama !== "yayinlaniyor") d.asama = "birakildi";
         await env.KV.put("d/" + g.id, JSON.stringify(d)); saglik.hata = g.id + ": " + d.hata;
