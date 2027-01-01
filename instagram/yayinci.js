@@ -1,8 +1,8 @@
 // Instagram yayıncısı (Cloudflare Worker). Dış hizmet yok: resmî Instagram API'si + KV.
 // KV: "plan" = [{id, at (ISO, UTC), tur: IMAGE|CAROUSEL|REELS, dosya: [..], yazi, kapak?}], "m/<dosya>" = görsel/video,
-//     "d/<id>" = gönderi durumu, "jeton" = yenilenmiş erişim anahtarı, "saglik" = son çalışma bilgisi.
+//     "d/<id>" = gönderi durumu, "bitis" = erişim anahtarının bitiş tarihi, "saglik" = son çalışma bilgisi.
 // Gizli değişken: IG_TOKEN (hesap sahibi Cloudflare panelinden kendisi girer).
-const API = "https://graph.instagram.com/v24.0/";
+const API = "https://graph.facebook.com/v27.0/";
 const HESAP = "asisasansortakip";
 const DK = 60000, HAZIRLIK = 30 * DK, GECIKME = 6 * 60 * DK, EN_COK = 4;
 const TIP = { jpg: "image/jpeg", mp4: "video/mp4" };
@@ -17,27 +17,15 @@ async function ig(yol, veri, jeton, yontem) {
   return j;
 }
 
-// Panelden yeni anahtar girilirse (kaynak değişirse) KV'deki eski kopya kullanılmaz.
-async function ozet(s) {
-  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(h)].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
-}
-async function jetonAl(env, simdi) {
-  if (!env.IG_TOKEN) return null;
-  const kaynak = await ozet(env.IG_TOKEN), k = await env.KV.get("jeton", "json");
-  if (!k || k.kaynak !== kaynak) {
-    await env.KV.put("jeton", JSON.stringify({ kaynak, t: env.IG_TOKEN, yenilendi: simdi }));
-    return env.IG_TOKEN;
-  }
-  if (simdi - k.yenilendi > 7 * 24 * 60 * DK && simdi - (k.denendi || 0) > 12 * 60 * DK) {
-    try {
-      const r = await fetch("https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=" + encodeURIComponent(k.t), { signal: AbortSignal.timeout(20000) });
-      const j = await r.json();
-      if (j.access_token) { await env.KV.put("jeton", JSON.stringify({ kaynak, t: j.access_token, yenilendi: simdi })); return j.access_token; }
-    } catch (e) { /* eski anahtar geçerli; 12 saat sonra yeniden denenir */ }
-    await env.KV.put("jeton", JSON.stringify({ ...k, denendi: simdi }));
-  }
-  return k.t;
+// Anahtarın bitiş tarihini günde bir okur (0 = süresiz). Yalnız bilgi amaçlıdır; okunamazsa yayın sürer.
+async function bitisOku(env, jeton, simdi) {
+  const b = (await env.KV.get("bitis", "json")) || {};
+  if (simdi - (b.bakildi || 0) < 24 * 60 * DK) return b.deger;
+  let deger = null;
+  try { const d = (await ig("debug_token", { input_token: jeton }, jeton)).data || {}; if (typeof d.expires_at === "number") deger = d.expires_at ? new Date(d.expires_at * 1000).toISOString() : "suresiz"; }
+  catch (e) { /* bilinmiyor */ }
+  await env.KV.put("bitis", JSON.stringify({ bakildi: simdi, deger }));
+  return deger;
 }
 
 async function kapHazirla(g, kok, hesapId, jeton) {
@@ -78,17 +66,19 @@ async function adim(g, d, env, kok, hesapId, jeton, simdi) {
 export async function calis(env, kok, simdi) {
   const saglik = { son: new Date(simdi).toISOString() };
   try {
-    const jeton = await jetonAl(env, simdi);
+    const jeton = (env.IG_TOKEN || "").trim();
     if (!jeton) { saglik.durum = "anahtar yok"; return saglik; }
     const plan = (await env.KV.get("plan", "json")) || [];
     const sirada = plan.filter((g) => { const t = Date.parse(g.at); return t - simdi <= HAZIRLIK && simdi - t <= GECIKME; });
-    const ben = await ig("me", { fields: "user_id,username" }, jeton);
-    if (ben.username !== HESAP) throw new Error("Anahtar başka hesaba ait: " + ben.username);
+    const hesaplar = (await ig("me/assigned_instagram_accounts", { fields: "id,username" }, jeton)).data || [];
+    const ben = hesaplar.find((h) => h.username === HESAP);
+    if (!ben) throw new Error("Anahtar " + HESAP + " hesabına ait değil");
+    saglik.bitis = await bitisOku(env, jeton, simdi);
     saglik.durum = "calisiyor";
     for (const g of sirada) {
       const d = (await env.KV.get("d/" + g.id, "json")) || { deneme: 0 };
       if (d.asama === "yayinda" || d.asama === "birakildi") continue;
-      try { await adim(g, d, env, kok, ben.user_id, jeton, simdi); }
+      try { await adim(g, d, env, kok, ben.id, jeton, simdi); }
       catch (e) {
         d.hata = String(e.message || e).slice(0, 300); d.deneme = (d.deneme || 0) + 1;
         // "yayinlaniyor" iken bırakılmaz: sonraki turda kabın gerçek durumu okunur
@@ -116,7 +106,7 @@ export default {
     if (u.pathname === "/durum") {
       const s = (await env.KV.get("saglik", "json")) || {}, plan = (await env.KV.get("plan", "json")) || [];
       const bekleyen = plan.filter((g) => Date.parse(g.at) > Date.now());
-      return Response.json({ durum: s.durum || "henuz calismadi", son: s.son, bekleyen: bekleyen.length, siradaki: bekleyen[0] && bekleyen[0].at });
+      return Response.json({ durum: s.durum || "henuz calismadi", son: s.son, hata: !!s.hata, bitis: s.bitis, bekleyen: bekleyen.length, siradaki: bekleyen[0] && bekleyen[0].at });
     }
     return new Response("", { status: 404 });
   },

@@ -4,6 +4,6 @@ Cloudflare Worker. Her 10 dakikada bir plana bakar, saati gelen gönderiyi resm�
 
 - `yayinci.js`: program. `yayinci.test.mjs`: testler (`node --test instagram/yayinci.test.mjs`).
 - Plan, görseller ve durumlar Cloudflare KV'de durur (`plan`, `m/<dosya>`, `d/<id>`).
-- Erişim anahtarı `IG_TOKEN` adlı gizli değişkendir. Hesap sahibi Cloudflare panelinden kendisi girer; depoya yazılmaz. Haftada bir kendiliğinden yenilenir.
+- Erişim anahtarı `IG_TOKEN` adlı gizli değişkendir. Hesap sahibi Cloudflare panelinden kendisi girer; depoya yazılmaz. Meta'nın "Instagram API with Unified Login" yöntemiyle alınır; süresiz seçilmelidir. `/durum` bitiş tarihini gösterir.
 - Saatinden 6 saatten fazla geciken gönderi atlanır. Yanıt kaybolursa aynı gönderi ikinci kez yayınlanmaz.
 - `/durum` adresi son çalışma zamanını ve bekleyen gönderi sayısını gösterir.
